@@ -1,0 +1,38 @@
+{
+  "scenario_id": "powershell_chain_s1",
+  "source": "sysmon",
+  "host": "WS01",
+  "compromised_user": "CORP\\alice",
+  "c2_ip": "198.51.100.23",
+  "description": "Office spawns encoded PowerShell, C2 beacon, file drop, scheduled task",
+  "expected_detections": [
+    "suspicious_powershell",
+    "unusual_outbound_connection",
+    "scheduled_task_creation"
+  ],
+  "mitre": [
+    "T1059.001",
+    "T1071",
+    "T1053.005"
+  ],
+  "total_lines": 44,
+  "attack_lines": [
+    {
+      "line": 26,
+      "role": "suspicious_powershell"
+    },
+    {
+      "line": 27,
+      "role": "outbound_c2"
+    },
+    {
+      "line": 28,
+      "role": "payload_drop"
+    },
+    {
+      "line": 29,
+      "role": "scheduled_task_persistence"
+    }
+  ],
+  "benign_lines": 40
+}
