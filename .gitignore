@@ -8,3 +8,8 @@ data/*.db
 !data/raw/.gitkeep
 node_modules/
 .env
+var/
+
+
+*.md
+!/README.md

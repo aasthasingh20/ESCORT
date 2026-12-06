@@ -87,3 +87,13 @@ def test_db_schema_initialises_and_enforces_foreign_keys(tmp_path):
         conn.execute(
             "INSERT INTO rejected_records(run_id, raw_ref, reason) VALUES ('nope','r','bad')"
         )
+
+
+def test_connection_is_usable_from_another_thread(tmp_path):
+    """Regression: FastAPI runs a request's dependency and endpoint on different threads."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    conn = connect(tmp_path / "t.db")
+    init_db(conn)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        assert pool.submit(lambda: conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]).result() == 0

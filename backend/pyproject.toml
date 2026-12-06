@@ -1,7 +1,7 @@
 [project]
-name = "sentinelx"
+name = "escortx"
 version = "0.1.0"
-description = "SentinelX - evidence-first autonomous incident investigator"
+description = "EscortX - evidence-first autonomous incident investigator"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
@@ -21,3 +21,7 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint.per-file-ignores]
+# Rule classes declare read-only class-level config; instances copy it into self.params.
+"app/detect/rules.py" = ["RUF012"]

@@ -29,8 +29,10 @@ def _syslog(dt: datetime, host: str, prog: str, pid: int, msg: str) -> str:
     return f"{dt:%b} {dt.day:2d} {dt:%H:%M:%S} {host} {prog}[{pid}]: {msg}"
 
 
-def ssh_bruteforce(seed: int = 1) -> tuple[bytes, dict]:
-    """Brute force from one external IP, success after repeated failures, then sudo."""
+def ssh_bruteforce(seed: int = 1, busy: int = 0) -> tuple[bytes, dict]:
+    """Brute force from one external IP, success after repeated failures, then sudo.
+    `busy` adds that many benign logins on the same host DURING the attack (incl. the
+    compromised account's legitimate owner), to stress correlation. Default output is unchanged."""
     rng = random.Random(seed)
     host, attacker = "web01", "203.0.113.45"
     users = ["alice", "bob", "carol"]
@@ -66,8 +68,19 @@ def ssh_bruteforce(seed: int = 1) -> tuple[bytes, dict]:
                                   "deploy : TTY=pts/1 ; PWD=/home/deploy ; USER=root ; COMMAND=/bin/bash"),
                   "privilege_escalation"))
 
+    if busy:
+        brng = random.Random(seed * 7919 + 1)  # separate stream: busy=0 output stays identical
+        for _ in range(busy):
+            t = t0 + timedelta(seconds=brng.randint(-120, 400))
+            u = brng.choice([*users, "deploy"])
+            items.append((t, _syslog(
+                t, host, "sshd", brng.randint(1000, 4999),
+                f"Accepted publickey for {u} from 10.0.{brng.randint(0, 3)}.{brng.randint(2, 200)} "
+                f"port {brng.randint(40000, 60000)} ssh2"), None))
+
     return _finalize(items, {
-        "scenario_id": f"ssh_bruteforce_s{seed}", "source": "linux_auth", "host": host,
+        "scenario_id": f"ssh_bruteforce_s{seed}" + (f"_busy{busy}" if busy else ""),
+        "source": "linux_auth", "host": host,
         "attacker_ip": attacker, "compromised_user": "deploy",
         "description": "SSH brute force, successful login, sudo to root shell",
         "expected_detections": ["multiple_failed_logins", "success_after_failures",
@@ -81,8 +94,9 @@ def _sysmon(dt: datetime, host: str, user: str, event_id: int, **fields) -> str:
                        "Computer": host, "User": user, **fields})
 
 
-def powershell_chain(seed: int = 1) -> tuple[bytes, dict]:
-    """Office app spawns encoded PowerShell, drops a file, beacons out, persists via schtasks."""
+def powershell_chain(seed: int = 1, busy: int = 0) -> tuple[bytes, dict]:
+    """Office app spawns encoded PowerShell, drops a file, beacons out, persists via schtasks.
+    `busy` adds that many ordinary events by the same user on the same host DURING the attack."""
     rng = random.Random(seed)
     host, user, c2 = "WS01", "CORP\\alice", "198.51.100.23"
     items: list[tuple[datetime, str, str | None]] = []
@@ -130,12 +144,31 @@ def powershell_chain(seed: int = 1) -> tuple[bytes, dict]:
             CommandLine=r"schtasks /create /tn Updater /tr C:\Users\Public\update.exe /sc onlogon",
             ProcessId=7044, ParentProcessId=7001), "scheduled_task_persistence"),
     ]
+    if busy:
+        brng = random.Random(seed * 7919 + 1)
+        for k in range(busy):
+            t = t0 + timedelta(seconds=brng.randint(-120, 400))
+            if k % 2:
+                items.append((t, _sysmon(
+                    t, host, user, 3, Image=r"C:\Program Files\Google\Chrome\chrome.exe",
+                    ProcessId=brng.randint(1000, 6000), SourceIp="10.0.1.15",
+                    SourcePort=brng.randint(49152, 65000),
+                    DestinationIp=f"192.0.2.{brng.randint(1, 50)}", DestinationPort=443,
+                    Protocol="tcp"), None))
+            else:
+                parent, child, cmd = brng.choice(benign)
+                items.append((t, _sysmon(
+                    t, host, user, 1, Image=rf"C:\Windows\{child}",
+                    ParentImage=rf"C:\Windows\{parent}", CommandLine=cmd,
+                    ProcessId=brng.randint(1000, 6000), ParentProcessId=brng.randint(100, 900)),
+                    None))
     return _finalize(items, {
-        "scenario_id": f"powershell_chain_s{seed}", "source": "sysmon", "host": host,
+        "scenario_id": f"powershell_chain_s{seed}" + (f"_busy{busy}" if busy else ""),
+        "source": "sysmon", "host": host,
         "compromised_user": user, "c2_ip": c2,
         "description": "Office spawns encoded PowerShell, C2 beacon, file drop, scheduled task",
-        "expected_detections": ["suspicious_powershell", "unusual_outbound_connection",
-                                "scheduled_task_creation"],
+        "expected_detections": ["suspicious_powershell", "unusual_process_execution",
+                                "unusual_outbound_connection", "scheduled_task_creation"],
         "mitre": ["T1059.001", "T1071", "T1053.005"],
     })
 
